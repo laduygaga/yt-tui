@@ -18,9 +18,10 @@ type searchResultMsg struct {
 }
 
 type playResultMsg struct {
-	url   string
-	video youtube.Video
-	err   error
+	url     string
+	video   youtube.Video
+	asVideo bool
+	err     error
 }
 
 type transcriptResultMsg struct {
@@ -45,19 +46,24 @@ func (m *Model) searchVideos(query string) tea.Cmd {
 	}
 }
 
-func (m *Model) playVideo(video youtube.Video) tea.Cmd {
+func (m *Model) playVideo(video youtube.Video, asVideo bool) tea.Cmd {
 	return func() tea.Msg {
+		// Prefer the ID: older history entries hold an expiring audio stream URL.
 		url := video.URL
-		if url == "" {
+		if video.ID != "" {
 			url = "https://www.youtube.com/watch?v=" + video.ID
+		}
+
+		if asVideo {
+			return playResultMsg{url: url, video: video, asVideo: true}
 		}
 
 		streamURL, err := youtube.GetStreamURL(url, m.cfg.ChromeProfile)
 		if err != nil {
-			return playResultMsg{url: "", video: video, err: err}
+			return playResultMsg{video: video, err: err}
 		}
 
-		return playResultMsg{url: streamURL, video: video, err: nil}
+		return playResultMsg{url: streamURL, video: video}
 	}
 }
 

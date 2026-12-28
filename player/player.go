@@ -28,6 +28,13 @@ type State struct {
 	TotalTime     float64
 }
 
+type Media struct {
+	URL           string // stream URL for audio, YouTube page URL for video
+	Title         string
+	Video         bool
+	ChromeProfile string // cookies for mpv's own yt-dlp lookup, video mode only
+}
+
 type ProgressUpdate struct {
 	Current float64
 	Total   float64
@@ -50,7 +57,7 @@ type Player struct {
 	decoder       *json.Decoder
 	nextRequestID int64
 	cancel        chan struct{}
-	onEnded       func()
+	onEnded       func(error)
 	lastError     string
 }
 
@@ -64,7 +71,9 @@ func New(socketPath string) *Player {
 	}
 }
 
-func (p *Player) Start(url string, playerCmd string, onEnded func()) error {
+// Start plays media. onEnded receives the exit error of the player process,
+// which is nil both at the end of the file and when the user quits the player.
+func (p *Player) Start(media Media, playerCmd string, onEnded func(error)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -93,8 +102,22 @@ func (p *Player) Start(url string, playerCmd string, onEnded func()) error {
 		os.Remove(p.socketPath)
 	}
 
-	p.cmd = exec.Command(playerCmd, "--no-video", "--no-input-terminal", "--no-terminal", "--quiet",
-		fmt.Sprintf("--input-ipc-server=%s", p.socketPath), url)
+	args := []string{"--no-input-terminal", "--no-terminal", "--quiet",
+		fmt.Sprintf("--input-ipc-server=%s", p.socketPath)}
+	if !media.Video {
+		args = append(args, "--no-video")
+	} else {
+		// mpv resolves the page itself: YouTube can reject (403) video stream
+		// URLs that were extracted by a separate yt-dlp run.
+		args = append(args, "--force-media-title="+media.Title,
+			"--ytdl-format=bestvideo[height<=?1080]+bestaudio/best")
+		if media.ChromeProfile != "" {
+			args = append(args, "--ytdl-raw-options-append=cookies-from-browser=chrome:"+media.ChromeProfile)
+		}
+	}
+	args = append(args, "--", media.URL)
+
+	p.cmd = exec.Command(playerCmd, args...)
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	if err := p.cmd.Start(); err != nil {
@@ -104,7 +127,7 @@ func (p *Player) Start(url string, playerCmd string, onEnded func()) error {
 	cmd := p.cmd
 	onEndedCb := p.onEnded
 	go func() {
-		cmd.Wait()
+		waitErr := cmd.Wait()
 
 		p.mu.Lock()
 		isCurrent := p.cmd == cmd
@@ -115,7 +138,7 @@ func (p *Player) Start(url string, playerCmd string, onEnded func()) error {
 		p.mu.Unlock()
 
 		if isCurrent && onEndedCb != nil {
-			onEndedCb()
+			onEndedCb(waitErr)
 		}
 	}()
 
@@ -303,6 +326,7 @@ func (p *Player) syncLoop(cancel <-chan struct{}) {
 
 		fetchDuration := !totalKnown || time.Since(lastDurationSync) >= durationSyncInterval
 		current, total, err := p.getTimePos(fetchDuration)
+		paused, pausedErr := p.getPause()
 		if err != nil {
 			nextInterval = syncRetryInterval
 		} else if current >= 0 {
@@ -312,6 +336,9 @@ func (p *Player) syncLoop(cancel <-chan struct{}) {
 
 			p.mu.Lock()
 			p.state.CurrentTime = current
+			if pausedErr == nil {
+				p.state.IsPaused = paused
+			}
 			if total > 0 {
 				p.state.TotalTime = total
 			}
@@ -338,6 +365,22 @@ func (p *Player) getTimePos(fetchDuration bool) (float64, float64, error) {
 
 	total, _ := p.getPropertyLocked("duration")
 	return current, total, nil
+}
+
+func (p *Player) getPause() (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	resp, err := p.ipcRequestLocked(map[string]interface{}{
+		"command": []interface{}{"get_property", "pause"},
+	})
+	if err != nil {
+		return false, err
+	}
+
+	var paused bool
+	err = json.Unmarshal(resp.Data, &paused)
+	return paused, err
 }
 
 func (p *Player) getConn() (net.Conn, error) {

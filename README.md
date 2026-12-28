@@ -64,7 +64,8 @@ export YT_TUI_CHROME_PROFILE="Profile 11"
 - `k` / `Up`: Move selection up
 - `g`: Jump to top
 - `G`: Jump to bottom
-- `Enter` / `Space` / `l`: Play selected video
+- `Enter` / `Space` / `l`: Play selected item (audio only)
+- `v`: Play selected item as video in an mpv window (up to 1080p)
 
 ### Search
 - `/` or `i`: Enter search mode

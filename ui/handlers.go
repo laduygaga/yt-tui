@@ -163,7 +163,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video)
+			return m, m.playVideo(video, false)
 		}
 		return m, nil
 	case "h":
@@ -178,7 +178,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video)
+			return m, m.playVideo(video, false)
 		}
 		return m, nil
 	case "L":
@@ -224,8 +224,16 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video)
+			return m, m.playVideo(video, false)
 		}
+	case "v":
+		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
+			video := m.videos[m.selectedIdx]
+			m.loading = true
+			m.loadingText = "Getting video stream..."
+			return m, m.playVideo(video, true)
+		}
+		return m, nil
 	case "*":
 		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
 			video := m.videos[m.selectedIdx]

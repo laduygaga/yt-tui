@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -67,6 +69,7 @@ type Model struct {
 	confirmQuit             bool
 	playStartTime           time.Time
 	playAttempt             int
+	videoMode               bool
 	cachedView              string
 	viewVersion             uint64
 	formattedDur            []string
@@ -90,7 +93,7 @@ type syncTimeMsg struct {
 	Total   float64
 }
 type clearStatusMsg struct{}
-type songEndedMsg struct{}
+type songEndedMsg struct{ err error }
 type playbackErrorMsg struct {
 	video   youtube.Video
 	attempt int
@@ -192,12 +195,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.playStartTime = time.Now()
 		}
 		if msg.url != "" {
-			msg.video.URL = msg.url
+			m.videoMode = msg.asVideo
 			m.store.AddToHistory(msg.video)
 			m.currentTime = 0
 			m.totalTime = parseDuration(msg.video.Duration)
 		}
-		return m, tea.Batch(m.startPlayer(msg.url, msg.video.Title), m.tickProgress(), m.loadTranscript(msg.video.ID))
+		return m, tea.Batch(m.startPlayer(player.Media{
+			URL:           msg.url,
+			Title:         msg.video.Title,
+			Video:         msg.asVideo,
+			ChromeProfile: m.cfg.ChromeProfile,
+		}), m.tickProgress(), m.loadTranscript(msg.video.ID))
 	case transcriptResultMsg:
 		if msg.err != nil {
 			m.statusMsg = "Transcript unavailable: " + msg.err.Error()
@@ -217,6 +225,27 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case songEndedMsg:
+		// mpv exits with 2 when it cannot play the file. Any other exit well
+		// before the end means the user closed the video window.
+		var exitErr *exec.ExitError
+		failed := errors.As(msg.err, &exitErr) && exitErr.ExitCode() == 2
+		closed := m.totalTime <= 0 || m.totalTime-m.currentTime > videoEndMargin
+		if m.videoMode && (failed || closed) {
+			m.player.Stop()
+			m.nowPlaying = ""
+			m.currentTime = 0
+			m.totalTime = 0
+			m.playAttempt = 0
+			m.playStartTime = time.Time{}
+			m.statusMsg = "Video closed"
+			if failed {
+				m.statusMsg = "Failed to play video"
+			}
+			return m, tea.Tick(statusTimeoutLong, func(t time.Time) tea.Msg {
+				return clearStatusMsg{}
+			})
+		}
+
 		quickFail := !m.playStartTime.IsZero() && time.Since(m.playStartTime) < 5*time.Second && m.currentTime < 2
 
 		if !m.player.IsLooping() && (m.view == "playlist" || m.view == "history") && len(m.videos) > 0 {
@@ -227,7 +256,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				video := m.videos[m.selectedIdx]
 				m.loading = true
 				m.loadingText = "Getting stream..."
-				return m, m.playVideo(video)
+				return m, m.playVideo(video, m.videoMode)
 			}
 		}
 
@@ -240,7 +269,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					video := m.videos[m.selectedIdx]
 					m.loading = true
 					m.loadingText = "Retrying playback..."
-					return m, m.playVideo(video)
+					return m, m.playVideo(video, m.videoMode)
 				}
 			}
 			m.statusMsg = "Playback ended"
@@ -383,13 +412,13 @@ func parseDuration(duration string) float64 {
 	return seconds
 }
 
-func (m *Model) startPlayer(url, title string) tea.Cmd {
+func (m *Model) startPlayer(media player.Media) tea.Cmd {
 	m.playbackSpeed = defaultSpeed
 	m.isLooping = false
 
-	err := m.player.Start(url, m.cfg.Player, func() {
-		if m.program != nil && !m.player.IsLooping() {
-			m.program.Send(songEndedMsg{})
+	err := m.player.Start(media, m.cfg.Player, func(err error) {
+		if m.program != nil {
+			m.program.Send(songEndedMsg{err: err})
 		}
 	})
 
