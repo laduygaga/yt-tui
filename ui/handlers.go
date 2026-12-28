@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"time"
 
@@ -237,16 +236,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "V":
-		if os.Getenv("TMUX") == "" {
-			m.statusMsg = "Terminal video needs tmux (use v for a window)"
-			return m, tea.Tick(statusTimeoutLong, func(t time.Time) tea.Msg {
-				return clearStatusMsg{}
-			})
-		}
 		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting video stream..."
+			m.playAttempt = 0
 			return m, m.playVideo(video, player.Terminal)
 		}
 		return m, nil

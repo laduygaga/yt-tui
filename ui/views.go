@@ -332,7 +332,7 @@ func (m *Model) helpView() string {
   G:           Go to bottom
   Enter/Spc:   Play audio
   v:           Play as video (mpv window)
-  V:           Play as video in a tmux pane
+  V:           Play as text video (tmux pane or full terminal)
   p:           Pause/Resume
   s:           Stop current song
   c:           Toggle captions/subtitles (while playing)

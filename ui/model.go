@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -189,6 +190,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return clearStatusMsg{}
 			})
 		}
+		// Without tmux there is no second pane, so the video takes over the terminal.
+		if msg.mode == player.Terminal && os.Getenv("TMUX") == "" {
+			m.player.Stop()
+			m.nowPlaying = ""
+			m.currentTime = 0
+			m.totalTime = 0
+			m.showTranscriptView = false
+			m.store.AddToHistory(msg.video)
+			return m, m.playInTerminal(player.Media{
+				URL:           msg.url,
+				Title:         msg.video.Title,
+				Mode:          msg.mode,
+				ChromeProfile: m.cfg.ChromeProfile,
+			}, msg.video)
+		}
 		m.nowPlaying = msg.video.Title
 		m.isPaused = false
 		if m.playStartTime.IsZero() {
@@ -207,6 +223,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Mode:          msg.mode,
 			ChromeProfile: m.cfg.ChromeProfile,
 		}), m.tickProgress(), m.loadTranscript(msg.video.ID))
+	case foregroundDoneMsg:
+		failed := errors.Is(msg.err, player.ErrPlayFailed)
+		if failed && m.playAttempt < maxVideoRetries {
+			m.playAttempt++
+			m.loading = true
+			m.loadingText = "Retrying video..."
+			return m, m.playVideo(msg.video, player.Terminal)
+		}
+		m.playAttempt = 0
+		if msg.err == nil {
+			return m, nil
+		}
+		m.statusMsg = "Failed to play video"
+		if !failed {
+			m.statusMsg += ": " + msg.err.Error()
+		}
+		return m, tea.Tick(statusTimeoutLong, func(t time.Time) tea.Msg {
+			return clearStatusMsg{}
+		})
 	case transcriptResultMsg:
 		if msg.err != nil {
 			m.statusMsg = "Transcript unavailable: " + msg.err.Error()

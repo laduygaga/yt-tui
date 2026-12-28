@@ -17,6 +17,9 @@ const panePollInterval = 300 * time.Millisecond
 // mpv exits with this status when it cannot play the file.
 const mpvPlayFailedStatus = 2
 
+// mpv exits with this status on Ctrl+C.
+const mpvInterruptedStatus = 4
+
 var ErrPlayFailed = errors.New("player could not play the file")
 
 // process is a running player, either a child process or a tmux pane.
@@ -38,11 +41,19 @@ func startChild(name string, args []string) (process, error) {
 
 func (c childProcess) Kill() { c.cmd.Process.Kill() }
 
-func (c childProcess) Wait() error {
-	err := c.cmd.Wait()
+func (c childProcess) Wait() error { return PlayError(c.cmd.Wait()) }
+
+// PlayError maps mpv's "cannot play" exit status to ErrPlayFailed and ignores
+// the one for being interrupted by the user.
+func PlayError(err error) error {
 	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == mpvPlayFailedStatus {
-		return ErrPlayFailed
+	if errors.As(err, &exitErr) {
+		switch exitErr.ExitCode() {
+		case mpvPlayFailedStatus:
+			return ErrPlayFailed
+		case mpvInterruptedStatus:
+			return nil
+		}
 	}
 	return err
 }

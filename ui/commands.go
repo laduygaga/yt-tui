@@ -68,6 +68,19 @@ func (m *Model) playVideo(video youtube.Video, mode player.Mode) tea.Cmd {
 	}
 }
 
+type foregroundDoneMsg struct {
+	video youtube.Video
+	err   error
+}
+
+// playInTerminal hides the app while the player draws in the whole terminal.
+func (m *Model) playInTerminal(media player.Media, video youtube.Video) tea.Cmd {
+	cmd := player.ForegroundCommand(media, m.cfg.Player)
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		return foregroundDoneMsg{video: video, err: player.PlayError(err)}
+	})
+}
+
 func (m *Model) loadHistory() tea.Cmd {
 	return func() tea.Msg {
 		history, err := m.store.GetHistory()

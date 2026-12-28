@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"sync"
 	"time"
 )
@@ -77,6 +78,35 @@ func New(socketPath string) *Player {
 	}
 }
 
+func mpvArgs(media Media) []string {
+	args := []string{"--really-quiet"}
+
+	// For video, mpv resolves the page itself: YouTube can reject (403) video
+	// stream URLs that were extracted by a separate yt-dlp run.
+	height := 1080
+	switch media.Mode {
+	case Audio:
+		args = append(args, "--no-video")
+	case Terminal:
+		args = append(args, "--vo=tct", "--profile=sw-fast")
+		height = 480
+	}
+	if media.Mode != Audio {
+		args = append(args, "--force-media-title="+media.Title,
+			fmt.Sprintf("--ytdl-format=bestvideo[height<=?%d]+bestaudio/best", height))
+		if media.ChromeProfile != "" {
+			args = append(args, "--ytdl-raw-options-append=cookies-from-browser=chrome:"+media.ChromeProfile)
+		}
+	}
+	return append(args, "--", media.URL)
+}
+
+// ForegroundCommand returns a player that takes over the current terminal.
+// Pass the error from running it through PlayError.
+func ForegroundCommand(media Media, playerCmd string) *exec.Cmd {
+	return exec.Command(playerCmd, mpvArgs(media)...)
+}
+
 // Start plays media. onEnded receives ErrPlayFailed if the file could not be
 // played, and nil both at the end of the file and when the user quits the player.
 func (p *Player) Start(media Media, playerCmd string, onEnded func(error)) error {
@@ -106,30 +136,12 @@ func (p *Player) Start(media Media, playerCmd string, onEnded func(error)) error
 		os.Remove(p.socketPath)
 	}
 
-	args := []string{"--really-quiet", fmt.Sprintf("--input-ipc-server=%s", p.socketPath)}
+	args := []string{fmt.Sprintf("--input-ipc-server=%s", p.socketPath)}
 	// In a tmux pane, mpv needs the terminal to draw and to take its own keys.
 	if media.Mode != Terminal {
 		args = append(args, "--no-input-terminal", "--no-terminal")
 	}
-
-	// For video, mpv resolves the page itself: YouTube can reject (403) video
-	// stream URLs that were extracted by a separate yt-dlp run.
-	height := 1080
-	switch media.Mode {
-	case Audio:
-		args = append(args, "--no-video")
-	case Terminal:
-		args = append(args, "--vo=tct", "--profile=sw-fast")
-		height = 480
-	}
-	if media.Mode != Audio {
-		args = append(args, "--force-media-title="+media.Title,
-			fmt.Sprintf("--ytdl-format=bestvideo[height<=?%d]+bestaudio/best", height))
-		if media.ChromeProfile != "" {
-			args = append(args, "--ytdl-raw-options-append=cookies-from-browser=chrome:"+media.ChromeProfile)
-		}
-	}
-	args = append(args, "--", media.URL)
+	args = append(args, mpvArgs(media)...)
 
 	start := startChild
 	if media.Mode == Terminal {
