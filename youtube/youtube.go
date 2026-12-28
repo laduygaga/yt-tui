@@ -3,6 +3,7 @@ package youtube
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,6 +25,8 @@ type Transcript struct {
 	VideoID string           `json:"video_id"`
 	Lines   []TranscriptLine `json:"lines"`
 	Lang    string           `json:"lang"`
+	// Partial marks a result with possibly missing languages; it should not be cached.
+	Partial bool `json:"-"`
 }
 
 type Video struct {
@@ -141,32 +144,27 @@ func GetStreamURL(videoURL string, chromeProfile string) (string, error) {
 		return url, nil
 	}
 
-	var strategies []struct {
+	type strategy struct {
 		profile string
 		client  string
 	}
+	strategies := []strategy{
+		{"", ""},
+		{"", "android_vr"},
+		{"", "tv_downgraded"},
+		{"", "mediaconnect"},
+		{"", "tv"},
+	}
 	if chromeProfile != "" {
-		strategies = []struct {
-			profile string
-			client  string
-		}{
+		// A cookie-less attempt comes third so that hanging cookie attempts
+		// cannot use up the whole timeout before it runs.
+		strategies = []strategy{
 			{chromeProfile, ""},
 			{chromeProfile, "tv_downgraded"},
+			{"", ""},
 			{chromeProfile, "android_vr"},
 			{chromeProfile, "mediaconnect"},
 			{chromeProfile, "tv"},
-			{"", ""},
-			{"", "android_vr"},
-			{"", "tv_downgraded"},
-			{"", "mediaconnect"},
-			{"", "tv"},
-		}
-	} else {
-		strategies = []struct {
-			profile string
-			client  string
-		}{
-			{"", ""},
 			{"", "android_vr"},
 			{"", "tv_downgraded"},
 			{"", "mediaconnect"},
@@ -196,6 +194,7 @@ func GetTranscript(videoID string) (*Transcript, error) {
 	args := []string{
 		"--write-sub",
 		"--write-auto-sub",
+		"--ignore-errors",
 		"--sub-lang", "vi,en,en-US,en-GB",
 		"--skip-download",
 		"--sub-format", "json3",
@@ -206,11 +205,21 @@ func GetTranscript(videoID string) (*Transcript, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
-	_ = cmd.Run()
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		runErr = ctx.Err()
+	}
+	// With --ignore-errors, a failed subtitle download is only a warning.
+	partial := runErr != nil || strings.Contains(stderr.String(), "Unable to download video subtitles")
 
 	entries, err := os.ReadDir(tmpDir)
-	if err != nil || len(entries) == 0 {
-		return nil, fmt.Errorf("transcript not available for this video")
+	if err != nil {
+		return nil, fmt.Errorf("failed to read temp directory: %w", err)
+	}
+	if len(entries) == 0 {
+		return nil, transcriptError(runErr, stderr.String())
 	}
 
 	var viData, enData []byte
@@ -239,7 +248,7 @@ func GetTranscript(videoID string) (*Transcript, error) {
 	}
 
 	if viData == nil && enData == nil {
-		return nil, fmt.Errorf("transcript not available for this video")
+		return nil, transcriptError(runErr, stderr.String())
 	}
 
 	var primaryLines, secondaryLines []TranscriptLine
@@ -292,7 +301,24 @@ func GetTranscript(videoID string) (*Transcript, error) {
 		VideoID: videoID,
 		Lines:   primaryLines,
 		Lang:    lang,
+		Partial: partial,
 	}, nil
+}
+
+func transcriptError(runErr error, stderr string) error {
+	if errors.Is(runErr, context.DeadlineExceeded) {
+		return fmt.Errorf("transcript download timed out")
+	}
+	if strings.Contains(stderr, "HTTP Error 429") {
+		return fmt.Errorf("transcript download rate limited by YouTube")
+	}
+	if runErr != nil {
+		return fmt.Errorf("transcript download failed: %w", runErr)
+	}
+	if strings.Contains(stderr, "Unable to download video subtitles") {
+		return fmt.Errorf("transcript download failed")
+	}
+	return fmt.Errorf("transcript not available for this video")
 }
 
 func parseJSON3Lines(data []byte) ([]TranscriptLine, error) {

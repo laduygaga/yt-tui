@@ -30,52 +30,52 @@ var (
 )
 
 type Model struct {
-	cfg                 *config.Config
-	store               *storage.Storage
-	videos              []youtube.Video
-	selectedIdx         int
-	mode                string
-	view                string
-	loading             bool
-	loadingText         string
-	statusMsg           string
-	nowPlaying          string
-	searchInput         textinput.Model
-	playlists           []string
-	showPlaylists       bool
-	showHelp            bool
-	width               int
-	height              int
-	scrollIdx           int
-	player              *player.Player
-	isPaused            bool
-	lastKey             string
-	progress            progress.Model
-	currentTime         float64
-	totalTime           float64
-	program             *tea.Program
-	mainVideos          []youtube.Video
-	mainSelected        int
-	mainScroll          int
-	currentPlaylist     string
-	transcript          *youtube.Transcript
-	showSubtitles       bool
-	showTranscriptView  bool
-	transcriptScrollIdx int
-	playbackSpeed       float64
-	isLooping           bool
-	confirmQuit         bool
-	playStartTime       time.Time
-	playAttempt         int
-	cachedView          string
-	viewVersion         uint64
-	formattedDur        []string
-	formattedViews      []string
-	progressWidthSet    int
-	playStateSnap       player.State
-	cachedWidth         int
-	cachedTitles        []string
-	cachedDesc          []string
+	cfg                     *config.Config
+	store                   *storage.Storage
+	videos                  []youtube.Video
+	selectedIdx             int
+	mode                    string
+	view                    string
+	loading                 bool
+	loadingText             string
+	statusMsg               string
+	nowPlaying              string
+	searchInput             textinput.Model
+	playlists               []string
+	showPlaylists           bool
+	showHelp                bool
+	width                   int
+	height                  int
+	scrollIdx               int
+	player                  *player.Player
+	isPaused                bool
+	lastKey                 string
+	progress                progress.Model
+	currentTime             float64
+	totalTime               float64
+	program                 *tea.Program
+	mainVideos              []youtube.Video
+	mainSelected            int
+	mainScroll              int
+	currentPlaylist         string
+	transcript              *youtube.Transcript
+	showSubtitles           bool
+	showTranscriptView      bool
+	transcriptScrollIdx     int
+	playbackSpeed           float64
+	isLooping               bool
+	confirmQuit             bool
+	playStartTime           time.Time
+	playAttempt             int
+	cachedView              string
+	viewVersion             uint64
+	formattedDur            []string
+	formattedViews          []string
+	progressWidthSet        int
+	playStateSnap           player.State
+	cachedWidth             int
+	cachedTitles            []string
+	cachedDesc              []string
 	cachedStyleWidth        int
 	cachedMainBorder        lipgloss.Style
 	cachedPlaylistBorder    lipgloss.Style
@@ -207,7 +207,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.transcript != nil {
 			m.transcript = msg.transcript
-			m.store.SaveTranscript(msg.transcript)
+			if !msg.transcript.Partial {
+				m.store.SaveTranscript(msg.transcript)
+			}
 			m.statusMsg = "Transcript loaded"
 			return m, tea.Tick(statusTimeoutShort, func(t time.Time) tea.Msg {
 				return clearStatusMsg{}

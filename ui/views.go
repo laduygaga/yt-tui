@@ -28,9 +28,9 @@ var (
 			BorderForeground(gray).
 			Padding(0, 1)
 
-	yellowStyle = lipgloss.NewStyle().Foreground(yellow)
-	greenStyle  = lipgloss.NewStyle().Foreground(green)
-	dimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	yellowStyle          = lipgloss.NewStyle().Foreground(yellow)
+	greenStyle           = lipgloss.NewStyle().Foreground(green)
+	dimStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	cyanAlignCenterWidth = lipgloss.NewStyle().
 				Foreground(cyan).
 				Align(lipgloss.Center)
