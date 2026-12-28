@@ -36,10 +36,10 @@ const (
 )
 
 type Media struct {
-	URL           string // stream URL for audio, YouTube page URL for video
+	URL           string // YouTube page URL; audio can also be a direct stream URL
 	Title         string
 	Mode          Mode
-	ChromeProfile string // cookies for mpv's own yt-dlp lookup, video modes only
+	ChromeProfile string // cookies for mpv's own yt-dlp lookup
 }
 
 type ProgressUpdate struct {
@@ -86,7 +86,8 @@ func mpvArgs(media Media) []string {
 	height := 1080
 	switch media.Mode {
 	case Audio:
-		args = append(args, "--no-video")
+		// The format and cookies apply when URL is a YouTube page.
+		args = append(args, "--no-video", "--ytdl-format=bestaudio/best")
 	case Terminal:
 		args = append(args, "--vo=tct", "--profile=sw-fast")
 		height = 480
@@ -94,9 +95,9 @@ func mpvArgs(media Media) []string {
 	if media.Mode != Audio {
 		args = append(args, "--force-media-title="+media.Title,
 			fmt.Sprintf("--ytdl-format=bestvideo[height<=?%d]+bestaudio/best", height))
-		if media.ChromeProfile != "" {
-			args = append(args, "--ytdl-raw-options-append=cookies-from-browser=chrome:"+media.ChromeProfile)
-		}
+	}
+	if media.ChromeProfile != "" {
+		args = append(args, "--ytdl-raw-options-append=cookies-from-browser=chrome:"+media.ChromeProfile)
 	}
 	return append(args, "--", media.URL)
 }

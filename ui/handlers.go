@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os/exec"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -370,12 +369,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if url == "" {
 				url = "https://www.youtube.com/watch?v=" + video.ID
 			}
-			cmd := exec.Command("sh", "-c", fmt.Sprintf("echo '%s' | xclip -selection clipboard 2>/dev/null || echo '%s' | pbcopy 2>/dev/null || echo '%s' | wl-copy 2>/dev/null", url, url, url))
-			err := cmd.Run()
+			err := copyToClipboard(url)
 			if err == nil {
 				m.statusMsg = "URL copied to clipboard"
 			} else {
-				m.statusMsg = "Failed to copy (install xclip/pbcopy/wl-copy)"
+				m.statusMsg = "Failed to copy (install wl-copy/xclip/pbcopy)"
 			}
 			return m, tea.Tick(statusTimeoutShort, func(t time.Time) tea.Msg {
 				return clearStatusMsg{}

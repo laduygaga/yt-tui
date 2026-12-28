@@ -47,13 +47,17 @@ func (m *Model) searchVideos(query string) tea.Cmd {
 	}
 }
 
+func pageURL(video youtube.Video) string {
+	// Prefer the ID: older history entries hold an expiring audio stream URL.
+	if video.ID != "" {
+		return "https://www.youtube.com/watch?v=" + video.ID
+	}
+	return video.URL
+}
+
 func (m *Model) playVideo(video youtube.Video, mode player.Mode) tea.Cmd {
 	return func() tea.Msg {
-		// Prefer the ID: older history entries hold an expiring audio stream URL.
-		url := video.URL
-		if video.ID != "" {
-			url = "https://www.youtube.com/watch?v=" + video.ID
-		}
+		url := pageURL(video)
 
 		if mode != player.Audio {
 			return playResultMsg{url: url, video: video, mode: mode}

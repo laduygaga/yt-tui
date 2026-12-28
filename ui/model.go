@@ -71,6 +71,7 @@ type Model struct {
 	playAttempt             int
 	playMode                player.Mode
 	playingVideo            youtube.Video
+	triedPageURL            bool
 	cachedView              string
 	viewVersion             uint64
 	formattedDur            []string
@@ -213,6 +214,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.url != "" {
 			m.playMode = msg.mode
 			m.playingVideo = msg.video
+			m.triedPageURL = false
 			m.store.AddToHistory(msg.video)
 			m.currentTime = 0
 			m.totalTime = parseDuration(msg.video.Duration)
@@ -289,6 +291,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 
+		// YouTube rejects (403) some direct audio links. Let mpv resolve the page instead.
+		if m.playMode == player.Audio && failed && m.currentTime < 2 && !m.triedPageURL && m.nowPlaying != "" {
+			m.triedPageURL = true
+			m.statusMsg = "Stream rejected, loading from the YouTube page..."
+			clear := tea.Tick(statusTimeoutLong, func(t time.Time) tea.Msg {
+				return clearStatusMsg{}
+			})
+			return m, tea.Batch(m.startPlayer(player.Media{
+				URL:           pageURL(m.playingVideo),
+				Title:         m.playingVideo.Title,
+				Mode:          player.Audio,
+				ChromeProfile: m.cfg.ChromeProfile,
+			}), clear)
+		}
+
 		quickFail := !m.playStartTime.IsZero() && time.Since(m.playStartTime) < 5*time.Second && m.currentTime < 2
 
 		if !m.player.IsLooping() && (m.view == "playlist" || m.view == "history") && len(m.videos) > 0 {
@@ -316,6 +333,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			m.statusMsg = "Playback ended"
+			if failed {
+				m.statusMsg = "Failed to play"
+			}
 			m.playAttempt = 0
 			m.playStartTime = time.Time{}
 			return m, tea.Tick(statusTimeoutShort, func(t time.Time) tea.Msg {
