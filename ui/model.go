@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -69,7 +68,8 @@ type Model struct {
 	confirmQuit             bool
 	playStartTime           time.Time
 	playAttempt             int
-	videoMode               bool
+	playMode                player.Mode
+	playingVideo            youtube.Video
 	cachedView              string
 	viewVersion             uint64
 	formattedDur            []string
@@ -195,7 +195,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.playStartTime = time.Now()
 		}
 		if msg.url != "" {
-			m.videoMode = msg.asVideo
+			m.playMode = msg.mode
+			m.playingVideo = msg.video
 			m.store.AddToHistory(msg.video)
 			m.currentTime = 0
 			m.totalTime = parseDuration(msg.video.Duration)
@@ -203,7 +204,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.startPlayer(player.Media{
 			URL:           msg.url,
 			Title:         msg.video.Title,
-			Video:         msg.asVideo,
+			Mode:          msg.mode,
 			ChromeProfile: m.cfg.ChromeProfile,
 		}), m.tickProgress(), m.loadTranscript(msg.video.ID))
 	case transcriptResultMsg:
@@ -225,12 +226,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case songEndedMsg:
-		// mpv exits with 2 when it cannot play the file. Any other exit well
-		// before the end means the user closed the video window.
-		var exitErr *exec.ExitError
-		failed := errors.As(msg.err, &exitErr) && exitErr.ExitCode() == 2
+		// A failed video is reported; any other exit well before the end means
+		// the user closed the video.
+		failed := errors.Is(msg.err, player.ErrPlayFailed)
 		closed := m.totalTime <= 0 || m.totalTime-m.currentTime > videoEndMargin
-		if m.videoMode && (failed || closed) {
+		// YouTube intermittently answers 403 to mpv's video lookup, so try again.
+		if m.playMode != player.Audio && failed && m.currentTime < 2 && m.playAttempt < maxVideoRetries {
+			m.playAttempt++
+			m.player.Stop()
+			m.loading = true
+			m.loadingText = "Retrying video..."
+			return m, m.playVideo(m.playingVideo, m.playMode)
+		}
+		if m.playMode != player.Audio && (failed || closed) {
 			m.player.Stop()
 			m.nowPlaying = ""
 			m.currentTime = 0
@@ -256,7 +264,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				video := m.videos[m.selectedIdx]
 				m.loading = true
 				m.loadingText = "Getting stream..."
-				return m, m.playVideo(video, m.videoMode)
+				return m, m.playVideo(video, m.playMode)
 			}
 		}
 
@@ -269,7 +277,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					video := m.videos[m.selectedIdx]
 					m.loading = true
 					m.loadingText = "Retrying playback..."
-					return m, m.playVideo(video, m.videoMode)
+					return m, m.playVideo(video, m.playMode)
 				}
 			}
 			m.statusMsg = "Playback ended"
@@ -332,6 +340,9 @@ func (m *Model) shouldApplySyncTime(msg syncTimeMsg) bool {
 
 func (m *Model) applySyncTime(msg syncTimeMsg) {
 	m.currentTime = msg.Current
+	if m.playMode != player.Audio && msg.Current > 0 {
+		m.playAttempt = 0
+	}
 	if msg.Total > 0 {
 		m.totalTime = msg.Total
 	}

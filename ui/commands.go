@@ -8,6 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"yt-tui/config"
+	"yt-tui/player"
 	"yt-tui/storage"
 	"yt-tui/youtube"
 )
@@ -18,10 +19,10 @@ type searchResultMsg struct {
 }
 
 type playResultMsg struct {
-	url     string
-	video   youtube.Video
-	asVideo bool
-	err     error
+	url   string
+	video youtube.Video
+	mode  player.Mode
+	err   error
 }
 
 type transcriptResultMsg struct {
@@ -46,7 +47,7 @@ func (m *Model) searchVideos(query string) tea.Cmd {
 	}
 }
 
-func (m *Model) playVideo(video youtube.Video, asVideo bool) tea.Cmd {
+func (m *Model) playVideo(video youtube.Video, mode player.Mode) tea.Cmd {
 	return func() tea.Msg {
 		// Prefer the ID: older history entries hold an expiring audio stream URL.
 		url := video.URL
@@ -54,8 +55,8 @@ func (m *Model) playVideo(video youtube.Video, asVideo bool) tea.Cmd {
 			url = "https://www.youtube.com/watch?v=" + video.ID
 		}
 
-		if asVideo {
-			return playResultMsg{url: url, video: video, asVideo: true}
+		if mode != player.Audio {
+			return playResultMsg{url: url, video: video, mode: mode}
 		}
 
 		streamURL, err := youtube.GetStreamURL(url, m.cfg.ChromeProfile)

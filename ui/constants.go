@@ -15,6 +15,7 @@ const (
 	maxHistoryItems      = 100
 	subtitleStartOffset  = 0.8
 	subtitleEndOffset    = 0.3
+	maxVideoRetries      = 3
 	videoEndMargin       = 3.0
 	uiOffsetBase         = 15
 	borderPadding        = 4

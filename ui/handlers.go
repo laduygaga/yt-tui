@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"yt-tui/player"
 	"yt-tui/youtube"
 )
 
@@ -163,7 +165,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video, false)
+			return m, m.playVideo(video, player.Audio)
 		}
 		return m, nil
 	case "h":
@@ -178,7 +180,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video, false)
+			return m, m.playVideo(video, player.Audio)
 		}
 		return m, nil
 	case "L":
@@ -224,14 +226,28 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video, false)
+			return m, m.playVideo(video, player.Audio)
 		}
 	case "v":
 		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
 			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting video stream..."
-			return m, m.playVideo(video, true)
+			return m, m.playVideo(video, player.Window)
+		}
+		return m, nil
+	case "V":
+		if os.Getenv("TMUX") == "" {
+			m.statusMsg = "Terminal video needs tmux (use v for a window)"
+			return m, tea.Tick(statusTimeoutLong, func(t time.Time) tea.Msg {
+				return clearStatusMsg{}
+			})
+		}
+		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
+			video := m.videos[m.selectedIdx]
+			m.loading = true
+			m.loadingText = "Getting video stream..."
+			return m, m.playVideo(video, player.Terminal)
 		}
 		return m, nil
 	case "*":

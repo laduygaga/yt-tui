@@ -66,6 +66,7 @@ export YT_TUI_CHROME_PROFILE="Profile 11"
 - `G`: Jump to bottom
 - `Enter` / `Space` / `l`: Play selected item (audio only)
 - `v`: Play selected item as video in an mpv window (up to 1080p)
+- `V`: Play selected item as text-block video in a tmux pane beside the app (needs tmux, up to 480p)
 
 ### Search
 - `/` or `i`: Enter search mode

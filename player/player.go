@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -28,11 +26,19 @@ type State struct {
 	TotalTime     float64
 }
 
+type Mode int
+
+const (
+	Audio    Mode = iota
+	Window        // video in an mpv window
+	Terminal      // video drawn as text in a tmux pane
+)
+
 type Media struct {
 	URL           string // stream URL for audio, YouTube page URL for video
 	Title         string
-	Video         bool
-	ChromeProfile string // cookies for mpv's own yt-dlp lookup, video mode only
+	Mode          Mode
+	ChromeProfile string // cookies for mpv's own yt-dlp lookup, video modes only
 }
 
 type ProgressUpdate struct {
@@ -52,7 +58,7 @@ type Player struct {
 	state         State
 	snapshot      State
 	snapshotVer   uint64
-	cmd           *exec.Cmd
+	proc          process
 	conn          net.Conn
 	decoder       *json.Decoder
 	nextRequestID int64
@@ -71,8 +77,8 @@ func New(socketPath string) *Player {
 	}
 }
 
-// Start plays media. onEnded receives the exit error of the player process,
-// which is nil both at the end of the file and when the user quits the player.
+// Start plays media. onEnded receives ErrPlayFailed if the file could not be
+// played, and nil both at the end of the file and when the user quits the player.
 func (p *Player) Start(media Media, playerCmd string, onEnded func(error)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -82,11 +88,9 @@ func (p *Player) Start(media Media, playerCmd string, onEnded func(error)) error
 	cancel := p.cancel
 	p.closeConnLocked()
 
-	if p.cmd != nil {
-		if p.cmd.Process != nil {
-			p.cmd.Process.Kill()
-		}
-		p.cmd = nil
+	if p.proc != nil {
+		p.proc.Kill()
+		p.proc = nil
 	}
 
 	p.state = State{
@@ -102,35 +106,49 @@ func (p *Player) Start(media Media, playerCmd string, onEnded func(error)) error
 		os.Remove(p.socketPath)
 	}
 
-	args := []string{"--no-input-terminal", "--no-terminal", "--quiet",
-		fmt.Sprintf("--input-ipc-server=%s", p.socketPath)}
-	if !media.Video {
+	args := []string{"--really-quiet", fmt.Sprintf("--input-ipc-server=%s", p.socketPath)}
+	// In a tmux pane, mpv needs the terminal to draw and to take its own keys.
+	if media.Mode != Terminal {
+		args = append(args, "--no-input-terminal", "--no-terminal")
+	}
+
+	// For video, mpv resolves the page itself: YouTube can reject (403) video
+	// stream URLs that were extracted by a separate yt-dlp run.
+	height := 1080
+	switch media.Mode {
+	case Audio:
 		args = append(args, "--no-video")
-	} else {
-		// mpv resolves the page itself: YouTube can reject (403) video stream
-		// URLs that were extracted by a separate yt-dlp run.
+	case Terminal:
+		args = append(args, "--vo=tct", "--profile=sw-fast")
+		height = 480
+	}
+	if media.Mode != Audio {
 		args = append(args, "--force-media-title="+media.Title,
-			"--ytdl-format=bestvideo[height<=?1080]+bestaudio/best")
+			fmt.Sprintf("--ytdl-format=bestvideo[height<=?%d]+bestaudio/best", height))
 		if media.ChromeProfile != "" {
 			args = append(args, "--ytdl-raw-options-append=cookies-from-browser=chrome:"+media.ChromeProfile)
 		}
 	}
 	args = append(args, "--", media.URL)
 
-	p.cmd = exec.Command(playerCmd, args...)
-	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	if err := p.cmd.Start(); err != nil {
+	start := startChild
+	if media.Mode == Terminal {
+		start = startPane
+	}
+	proc, err := start(playerCmd, args)
+	if err != nil {
+		p.state.IsPlaying = false
+		p.updateSnapshotLocked()
 		return fmt.Errorf("failed to start player: %w", err)
 	}
+	p.proc = proc
 
-	cmd := p.cmd
 	onEndedCb := p.onEnded
 	go func() {
-		waitErr := cmd.Wait()
+		waitErr := proc.Wait()
 
 		p.mu.Lock()
-		isCurrent := p.cmd == cmd
+		isCurrent := p.proc == proc
 		if isCurrent {
 			p.closeConnLocked()
 			os.Remove(p.socketPath)
@@ -156,9 +174,9 @@ func (p *Player) Stop() {
 
 	p.closeConnLocked()
 
-	if p.cmd != nil && p.cmd.Process != nil {
-		p.cmd.Process.Kill()
-		p.cmd = nil
+	if p.proc != nil {
+		p.proc.Kill()
+		p.proc = nil
 	}
 
 	p.state = State{

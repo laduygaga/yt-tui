@@ -77,7 +77,7 @@ func (m *Model) View() string {
 		if m.mode == "insert" {
 			modeStr = "-- INSERT --"
 		}
-		statusBar = normalStyle.Render(modeStr + " j/k: navigate  h/l: seek  v: video  [/]: speed  p: pause  s: stop  ?: help  esc: quit")
+		statusBar = normalStyle.Render(modeStr + " j/k: navigate  h/l: seek  v/V: video  [/]: speed  p: pause  s: stop  ?: help  esc: quit")
 	}
 
 	if m.statusMsg != "" {
@@ -332,6 +332,7 @@ func (m *Model) helpView() string {
   G:           Go to bottom
   Enter/Spc:   Play audio
   v:           Play as video (mpv window)
+  V:           Play as video in a tmux pane
   p:           Pause/Resume
   s:           Stop current song
   c:           Toggle captions/subtitles (while playing)
