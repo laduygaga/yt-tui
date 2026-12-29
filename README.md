@@ -50,7 +50,7 @@ export YT_TUI_CHROME_PROFILE="Profile 11"
 ./yt-tui
 ```
 
-> **Note**: When using cookies, YouTube will record watch history for the signed-in account. Use a profile not signed into YouTube to avoid this.
+> **Note**: Cookies link requests to the signed-in account, but the app does not ask `yt-dlp` to mark videos as watched.
 
 ## Keybindings
 
@@ -80,7 +80,7 @@ export YT_TUI_CHROME_PROFILE="Profile 11"
 
 ### History & Playlists
 - `H`: View Watch History
-- `P`: View Playlists menu
+- `P`: View Playlists menu. With `YT_TUI_CHROME_PROFILE` set, it also lists your YouTube playlists, Liked videos and Watch later (read-only, first 200 videos each; `r` reloads the list)
 - `*`: Toggle current video in `favorit` playlist
 - `dd`: Delete item from current list (History/Playlist)
 - `Ctrl+L`: Clear current list (History/Favorit)

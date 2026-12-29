@@ -72,6 +72,10 @@ type Model struct {
 	playMode                player.Mode
 	playingVideo            youtube.Video
 	triedPageURL            bool
+	ytPlaylists             []youtube.Playlist
+	ytPlaylistID            string
+	ytListLoading           bool
+	ytListError             string
 	cachedView              string
 	viewVersion             uint64
 	formattedDur            []string
@@ -183,6 +187,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollIdx = 0
 		m.mode = "normal"
 		return m, nil
+	case accountPlaylistsMsg:
+		m.ytListLoading = false
+		if msg.err != nil {
+			m.ytListError = msg.err.Error()
+			return m, nil
+		}
+		m.ytPlaylists = msg.playlists
+		return m, nil
+	case accountVideosMsg:
+		return m, m.showAccountVideos(msg)
 	case playResultMsg:
 		m.loading = false
 		if msg.err != nil {
@@ -308,7 +322,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		quickFail := !m.playStartTime.IsZero() && time.Since(m.playStartTime) < 5*time.Second && m.currentTime < 2
 
-		if !m.player.IsLooping() && (m.view == "playlist" || m.view == "history") && len(m.videos) > 0 {
+		if !m.player.IsLooping() && (m.view == "playlist" || m.view == "history" || m.view == "youtube") && len(m.videos) > 0 {
 			nextIdx := m.selectedIdx + 1
 			if nextIdx < len(m.videos) {
 				m.selectedIdx = nextIdx
@@ -414,11 +428,6 @@ func hasSignificantTimeDelta(a, b float64) bool {
 }
 
 func (m *Model) fixScroll() {
-	itemHeight := videoItemHeight
-	if m.showPlaylists {
-		itemHeight = 1
-	}
-
 	offset := uiOffsetBase
 	if m.height < offset+2 {
 		offset = m.height - 2
@@ -427,9 +436,12 @@ func (m *Model) fixScroll() {
 		}
 	}
 
-	maxItems := (m.height - offset) / itemHeight
+	maxItems := (m.height - offset) / videoItemHeight
 	if maxItems < 1 {
 		maxItems = 1
+	}
+	if m.showPlaylists {
+		maxItems = m.visiblePlaylists()
 	}
 
 	if m.selectedIdx < m.scrollIdx {
@@ -513,6 +525,9 @@ func truncate(s string, maxLen int) string {
 func getTitleSuffix(m *Model) string {
 	if m.view == "history" {
 		return fmt.Sprintf(" - History (%d)", len(m.videos))
+	}
+	if m.view == "youtube" {
+		return fmt.Sprintf(" - YouTube: %s (%d)", m.currentPlaylist, len(m.videos))
 	}
 	if m.view == "playlist" {
 		return fmt.Sprintf(" - %s (%d)", m.currentPlaylist, len(m.videos))

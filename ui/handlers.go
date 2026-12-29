@@ -310,6 +310,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.scrollIdx = 0
 		playlists, _ := m.store.ListPlaylists()
 		m.playlists = playlists
+		if m.ytPlaylists == nil {
+			return m, m.loadAccountPlaylists()
+		}
 		return m, nil
 	case "c":
 		m.showSubtitles = !m.showSubtitles
@@ -392,7 +395,12 @@ func (m *Model) handlePlaylistKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.player.TogglePause()
 		}
 		return m, nil
+	case "r":
+		return m, m.loadAccountPlaylists()
 	case "enter":
+		if i := m.selectedIdx - len(m.playlists); i >= 0 && i < len(m.ytPlaylists) {
+			return m, m.openAccountPlaylist(m.ytPlaylists[i])
+		}
 		if m.selectedIdx < len(m.playlists) {
 			playlistName := m.playlists[m.selectedIdx]
 			m.currentPlaylist = playlistName
@@ -405,7 +413,7 @@ func (m *Model) handlePlaylistKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.view = "playlist"
 		}
 	case "j", "down":
-		if m.selectedIdx < len(m.playlists)-1 {
+		if m.selectedIdx < m.playlistCount()-1 {
 			m.selectedIdx++
 			m.fixScroll()
 		}
