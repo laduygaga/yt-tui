@@ -23,6 +23,7 @@ type playResultMsg struct {
 	video youtube.Video
 	mode  player.Mode
 	err   error
+	queue *playQueue // nil keeps the current queue
 }
 
 type transcriptResultMsg struct {

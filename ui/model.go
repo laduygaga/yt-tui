@@ -72,6 +72,7 @@ type Model struct {
 	playMode                player.Mode
 	playingVideo            youtube.Video
 	triedPageURL            bool
+	queue                   playQueue
 	ytPlaylists             []youtube.Playlist
 	ytPlaylistID            string
 	ytListLoading           bool
@@ -220,6 +221,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				ChromeProfile: m.cfg.ChromeProfile,
 			}, msg.video)
 		}
+		if msg.queue != nil {
+			m.queue = *msg.queue
+			m.playAttempt = 0
+			m.playStartTime = time.Time{}
+		}
 		m.nowPlaying = msg.video.Title
 		m.isPaused = false
 		if m.playStartTime.IsZero() {
@@ -322,16 +328,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		quickFail := !m.playStartTime.IsZero() && time.Since(m.playStartTime) < 5*time.Second && m.currentTime < 2
 
-		if !m.player.IsLooping() && (m.view == "playlist" || m.view == "history" || m.view == "youtube") && len(m.videos) > 0 {
-			nextIdx := m.selectedIdx + 1
-			if nextIdx < len(m.videos) {
-				m.selectedIdx = nextIdx
-				m.fixScroll()
-				video := m.videos[m.selectedIdx]
-				m.loading = true
-				m.loadingText = "Getting stream..."
-				return m, m.playVideo(video, m.playMode)
-			}
+		if !m.player.IsLooping() && m.queue.hasNext() {
+			m.loading = true
+			m.loadingText = "Getting stream..."
+			return m, m.playNext()
 		}
 
 		m.player.Stop()
@@ -339,12 +339,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if quickFail && m.playAttempt < 3 {
 				m.playAttempt++
 				m.playStartTime = time.Time{}
-				if m.selectedIdx < len(m.videos) {
-					video := m.videos[m.selectedIdx]
-					m.loading = true
-					m.loadingText = "Retrying playback..."
-					return m, m.playVideo(video, m.playMode)
-				}
+				m.loading = true
+				m.loadingText = "Retrying playback..."
+				return m, m.playVideo(m.playingVideo, m.playMode)
 			}
 			m.statusMsg = "Playback ended"
 			if failed {

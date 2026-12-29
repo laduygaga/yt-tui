@@ -160,10 +160,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.player.IsPlaying() {
 			m.player.TogglePause()
 		} else if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
-			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video, player.Audio)
+			return m, m.playSelected(player.Audio)
 		}
 		return m, nil
 	case "h":
@@ -175,10 +174,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.nowPlaying != "" {
 			m.player.Seek(seekSeconds)
 		} else if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
-			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video, player.Audio)
+			return m, m.playSelected(player.Audio)
 		}
 		return m, nil
 	case "L":
@@ -221,26 +219,23 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter", " ":
 		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
-			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting stream..."
-			return m, m.playVideo(video, player.Audio)
+			return m, m.playSelected(player.Audio)
 		}
 	case "v":
 		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
-			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting video stream..."
-			return m, m.playVideo(video, player.Window)
+			return m, m.playSelected(player.Window)
 		}
 		return m, nil
 	case "V":
 		if len(m.videos) > 0 && m.selectedIdx < len(m.videos) {
-			video := m.videos[m.selectedIdx]
 			m.loading = true
 			m.loadingText = "Getting video stream..."
 			m.playAttempt = 0
-			return m, m.playVideo(video, player.Terminal)
+			return m, m.playSelected(player.Terminal)
 		}
 		return m, nil
 	case "*":
